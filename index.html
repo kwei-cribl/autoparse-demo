@@ -1,0 +1,1332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Auto-Parsing — Cribl Stream</title>
+<link href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: 'Open Sans', sans-serif; color: #262626; background: #fff; font-size: 13px; line-height: 1.5; }
+
+/* Top bar */
+.topbar {
+  display: flex; align-items: center; gap: 12px;
+  padding: 8px 16px; background: #1a1a2e; color: #fff; font-size: 12px;
+}
+.topbar-logo { font-weight: 700; font-size: 14px; color: #00CCCC; margin-right: 8px; }
+.topbar-sep { color: #555; }
+.topbar-item { color: #ccc; }
+.topbar-right { margin-left: auto; display: flex; align-items: center; gap: 12px; }
+.topbar-search {
+  padding: 4px 10px; background: #2a2a4a; border: 1px solid #444; border-radius: 4px;
+  color: #aaa; font-size: 12px; width: 160px;
+}
+
+/* Layout */
+.app-layout { display: flex; height: calc(100vh - 36px); }
+
+/* Sidebar nav */
+.sidebar-nav {
+  width: 180px; background: #f7f8fa; border-right: 1px solid #e8e8e8;
+  display: flex; flex-direction: column; padding: 8px 0; flex-shrink: 0;
+}
+.nav-item {
+  padding: 8px 16px; color: #595959; font-size: 13px; cursor: pointer;
+  text-decoration: none; display: block; border-left: 3px solid transparent;
+}
+.nav-item:hover { background: #f0f0f0; }
+.nav-item.active { background: #e6fffb; color: #006d75; border-left-color: #00CCCC; font-weight: 600; }
+.nav-section { padding: 12px 16px 4px; font-size: 11px; color: #8c8c8c; text-transform: uppercase; font-weight: 600; }
+
+/* Main content split */
+.main-content { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+
+/* Header bar */
+.content-header {
+  display: flex; align-items: center; gap: 12px;
+  padding: 10px 16px; border-bottom: 1px solid #e8e8e8; background: #fff;
+}
+.content-title { font-size: 14px; font-weight: 600; }
+.header-meta { color: #8c8c8c; font-size: 12px; }
+.header-right { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+.commit-btn {
+  padding: 6px 14px; background: #00CCCC; color: #fff; border: none; border-radius: 4px;
+  font-size: 12px; font-weight: 600; cursor: pointer;
+}
+.commit-btn:hover { background: #00b3b3; }
+.version-badge { padding: 3px 8px; border: 1px solid #d9d9d9; border-radius: 3px; font-size: 11px; color: #595959; }
+
+/* Split pane */
+.split-pane { display: flex; flex: 1; overflow: hidden; }
+
+/* Left: source table */
+.source-panel { width: 50%; border-right: 1px solid #e8e8e8; display: flex; flex-direction: column; overflow: hidden; }
+.source-toolbar {
+  display: flex; align-items: center; gap: 12px;
+  padding: 10px 16px; border-bottom: 1px solid #e8e8e8; background: #fafafa;
+}
+.filter-input {
+  padding: 5px 10px; border: 1px solid #d9d9d9; border-radius: 4px;
+  font-size: 12px; width: 180px; background: #fff;
+}
+.filter-input::placeholder { color: #bfbfbf; }
+.autoparse-all { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 12px; color: #595959; }
+
+/* Table */
+.source-table { flex: 1; overflow-y: auto; }
+table { width: 100%; border-collapse: collapse; }
+th {
+  padding: 8px 12px; text-align: left; font-size: 11px; font-weight: 600;
+  color: #8c8c8c; background: #fafafa; border-bottom: 1px solid #e8e8e8;
+  position: sticky; top: 0; z-index: 1;
+}
+th .sort-icon { font-size: 9px; margin-left: 2px; color: #bfbfbf; }
+td { padding: 8px 12px; border-bottom: 1px solid #f5f5f5; vertical-align: middle; }
+tr:hover td { background: #fafffe; }
+
+/* Toggle */
+.toggle { position: relative; display: inline-block; width: 36px; height: 20px; cursor: pointer; }
+.toggle input { opacity: 0; width: 0; height: 0; }
+.toggle-track {
+  position: absolute; inset: 0; background: #d9d9d9; border-radius: 10px; transition: background 0.2s;
+}
+.toggle-track::before {
+  content: ''; position: absolute; width: 16px; height: 16px; left: 2px; top: 2px;
+  background: #fff; border-radius: 50%; transition: transform 0.2s; box-shadow: 0 1px 2px rgba(0,0,0,0.15);
+}
+.toggle input:checked + .toggle-track { background: #00CCCC; }
+.toggle input:checked + .toggle-track::before { transform: translateX(16px); }
+
+/* Status dots */
+.status-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.status-dot.green { background: #52c41a; }
+.status-dot.gray { background: #d9d9d9; }
+.enabled-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+.enabled-dot.on { background: #52c41a; }
+.enabled-dot.off { background: #d9d9d9; }
+.status-text { font-size: 12px; color: #595959; display: flex; align-items: center; gap: 6px; }
+
+/* Right: preview panel */
+.preview-panel { width: 50%; display: flex; flex-direction: column; overflow: hidden; }
+.preview-tabs {
+  display: flex; gap: 0; border-bottom: 1px solid #e8e8e8; background: #fafafa; padding: 0 16px;
+}
+.preview-tab {
+  padding: 10px 14px; font-size: 12px; color: #595959; cursor: pointer;
+  border-bottom: 2px solid transparent; font-weight: 500;
+}
+.preview-tab:hover { color: #262626; }
+.preview-tab.active { color: #00CCCC; border-bottom-color: #00CCCC; }
+
+/* Sample Data tab */
+.preview-content { flex: 1; overflow-y: auto; padding: 16px; }
+.sample-header-desc { color: #595959; font-size: 12px; margin-bottom: 12px; line-height: 1.6; }
+.sample-actions { display: flex; gap: 8px; margin-bottom: 16px; }
+.sample-action-btn {
+  padding: 5px 12px; border: 1px solid #d9d9d9; border-radius: 4px;
+  background: #fff; font-size: 12px; cursor: pointer; color: #595959;
+}
+.sample-action-btn:hover { border-color: #00CCCC; color: #00CCCC; }
+.sample-action-btn.disabled { opacity: 0.5; cursor: default; }
+.sample-subtabs { display: flex; gap: 16px; margin-bottom: 12px; border-bottom: 1px solid #e8e8e8; padding-bottom: 8px; }
+.sample-subtab { font-size: 12px; color: #595959; cursor: pointer; font-weight: 500; }
+.sample-subtab.active { color: #00CCCC; }
+.sample-filters { display: flex; gap: 8px; margin-bottom: 12px; align-items: center; }
+.sample-filters select { padding: 5px 8px; border: 1px solid #d9d9d9; border-radius: 4px; font-size: 12px; }
+.sample-search { padding: 5px 8px; border: 1px solid #d9d9d9; border-radius: 3px; font-size: 11px; width: 160px; }
+.sample-table tr.selected td { background: #e6fffb; }
+.sample-table tr { cursor: pointer; }
+.date-group { font-size: 11px; font-weight: 600; color: #8c8c8c; padding: 8px 8px 4px; background: #fafafa; }
+.sample-table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+.sample-table th { font-size: 11px; padding: 6px 8px; background: #fafafa; border-bottom: 1px solid #e8e8e8; }
+.sample-table td { font-size: 12px; padding: 6px 8px; border-bottom: 1px solid #f0f0f0; }
+.sample-table tr:hover td { background: #fafffe; }
+.sample-link { color: #1890ff; text-decoration: none; font-size: 12px; }
+.sample-link:hover { text-decoration: underline; }
+
+/* Simple Preview tab */
+.preview-toolbar {
+  display: flex; align-items: center; gap: 12px; padding: 10px 16px;
+  border-bottom: 1px solid #e8e8e8; background: #fafafa; flex-wrap: wrap;
+}
+.preview-toolbar label { font-size: 11px; color: #8c8c8c; }
+.preview-toolbar select {
+  padding: 4px 8px; border: 1px solid #d9d9d9; border-radius: 3px; font-size: 12px;
+}
+.preview-toolbar .run-btn {
+  padding: 4px 12px; background: #00CCCC; color: #fff; border: none;
+  border-radius: 4px; font-size: 12px; cursor: pointer; font-weight: 500;
+}
+.in-out-toggle { display: flex; border: 1px solid #d9d9d9; border-radius: 4px; overflow: hidden; }
+.in-out-btn {
+  padding: 4px 12px; font-size: 11px; cursor: pointer; border: none;
+  background: #fff; color: #595959; font-weight: 500;
+}
+.in-out-btn.active { background: #00CCCC; color: #fff; }
+.toolbar-icons { display: flex; gap: 6px; margin-left: auto; }
+.toolbar-icon {
+  width: 26px; height: 26px; border: 1px solid #d9d9d9; border-radius: 3px;
+  display: flex; align-items: center; justify-content: center;
+  cursor: pointer; background: #fff; font-size: 11px; color: #595959;
+}
+.toolbar-icon:hover { border-color: #00CCCC; }
+.fields-select { font-size: 11px; color: #595959; }
+
+/* Event list */
+.event-list { flex: 1; overflow-y: auto; }
+.event-row {
+  display: flex; border-bottom: 1px solid #e8e8e8; font-family: 'SFMono-Regular', Consolas, monospace; font-size: 12px;
+}
+.event-num { padding: 10px 10px; color: #8c8c8c; width: 30px; text-align: right; flex-shrink: 0; border-right: 1px solid #f0f0f0; }
+.event-time { padding: 10px 8px; color: #8c8c8c; width: 100px; flex-shrink: 0; font-size: 10px; line-height: 1.4; }
+.event-content { padding: 10px 10px; flex: 1; word-break: break-all; overflow: hidden; }
+.event-content .raw-line { color: #262626; margin-bottom: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.event-content .show-more { color: #1890ff; cursor: pointer; font-size: 11px; margin-bottom: 4px; display: inline-block; }
+.event-content .field-line { padding: 1px 0; display: flex; align-items: baseline; gap: 4px; }
+.field-bullet { color: #bfbfbf; font-size: 10px; }
+.field-name { color: #595959; }
+.field-val { color: #262626; }
+.field-line.green .field-name { color: #389e0d; }
+.field-line.green .field-val { color: #389e0d; }
+.field-line.green .field-bullet { color: #389e0d; }
+.field-line.blue .field-name { color: #1890ff; }
+.field-line.blue .field-val { color: #1890ff; }
+.field-line.blue .field-bullet { color: #1890ff; }
+.field-line.hash .field-name { color: #595959; }
+.no-results { padding: 40px; text-align: center; color: #8c8c8c; font-size: 13px; font-family: 'Open Sans', sans-serif; }
+.stats-bar { font-size: 11px; color: #595959; display: flex; align-items: center; gap: 8px; }
+
+/* Capture dialog */
+.dialog-overlay {
+  position: fixed; inset: 0; background: rgba(0,0,0,0.4);
+  display: none; align-items: center; justify-content: center; z-index: 200;
+}
+.dialog-overlay.show { display: flex; }
+.dialog { background: #fff; border-radius: 8px; padding: 24px; width: 440px; box-shadow: 0 8px 32px rgba(0,0,0,0.2); }
+.dialog h3 { font-size: 15px; margin-bottom: 16px; font-weight: 600; }
+.form-field { margin-bottom: 12px; }
+.form-field label { display: block; font-size: 11px; font-weight: 500; color: #595959; margin-bottom: 4px; }
+.form-field select, .form-field input {
+  width: 100%; padding: 7px 10px; border: 1px solid #d9d9d9; border-radius: 4px; font-size: 12px;
+}
+.dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+.btn { padding: 6px 14px; border-radius: 4px; font-size: 12px; font-weight: 500; cursor: pointer; border: 1px solid transparent; }
+.btn-primary { background: #00CCCC; color: #fff; }
+.btn-primary:hover { background: #00b3b3; }
+.btn-primary:disabled { background: #b3e8e8; cursor: not-allowed; }
+.btn-cancel { background: #fff; color: #595959; border-color: #d9d9d9; }
+.btn-cancel:hover { border-color: #00CCCC; color: #00CCCC; }
+.capture-progress { margin-top: 12px; display: none; }
+.capture-progress.active { display: block; }
+.progress-bar { height: 4px; background: #f0f0f0; border-radius: 2px; overflow: hidden; }
+.progress-fill { height: 100%; background: #00CCCC; transition: width 0.3s; width: 0%; }
+.progress-text { font-size: 11px; color: #8c8c8c; margin-top: 4px; }
+
+/* Sample filter bar in preview tabs */
+.sample-filter-bar {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 16px; background: #f7f8fa; border-bottom: 1px solid #e8e8e8;
+}
+.sample-filter-bar select {
+  padding: 5px 8px; border: 1px solid #d9d9d9; border-radius: 4px;
+  font-size: 12px; min-width: 120px; background: #fff;
+}
+.sample-filter-search {
+  padding: 5px 8px; border: 1px solid #d9d9d9; border-radius: 4px;
+  font-size: 12px; width: 150px; background: #fff;
+}
+.sample-filter-search::placeholder { color: #bfbfbf; }
+.sample-filter-bar .filter-label { font-size: 11px; color: #8c8c8c; white-space: nowrap; }
+
+/* Source action popover */
+.source-action-menu {
+  position: fixed; z-index: 300; display: none;
+  background: #fff; border: 1px solid #d9d9d9; border-radius: 6px;
+  box-shadow: 0 4px 16px rgba(0,0,0,0.12); min-width: 180px;
+  padding: 6px 0;
+}
+.source-action-menu.show { display: block; }
+.source-action-title {
+  padding: 8px 14px 6px; font-size: 12px; font-weight: 600; color: #262626;
+  border-bottom: 1px solid #f0f0f0; margin-bottom: 4px;
+}
+.source-action-item {
+  padding: 8px 14px; font-size: 12px; color: #595959; cursor: pointer;
+  display: flex; align-items: center; gap: 8px;
+}
+.source-action-item:hover { background: #f0fffe; color: #006d75; }
+.source-action-icon { font-size: 13px; width: 16px; text-align: center; }
+
+.source-action-divider { height: 1px; background: #f0f0f0; margin: 4px 0; }
+.source-action-capture { color: #00CCCC !important; font-weight: 500; }
+.source-action-capture:hover { background: #e6fffb !important; }
+.source-action-hint {
+  padding: 4px 14px 6px; font-size: 11px; color: #8c8c8c; font-style: italic;
+}
+
+/* Collapse buttons */
+.collapse-btn {
+  position: absolute; top: 50%; transform: translateY(-50%);
+  width: 20px; height: 40px; background: #f0f0f0; border: 1px solid #d9d9d9;
+  display: flex; align-items: center; justify-content: center;
+  cursor: pointer; font-size: 10px; color: #595959; z-index: 10;
+  transition: background 0.15s;
+}
+.collapse-btn:hover { background: #e6fffb; border-color: #00CCCC; color: #006d75; }
+.collapse-btn-left { right: -20px; border-radius: 0 4px 4px 0; border-left: none; }
+.collapse-btn-right { left: -20px; border-radius: 4px 0 0 4px; border-right: none; }
+.split-pane { position: relative; }
+.source-panel { position: relative; transition: width 0.2s, min-width 0.2s; }
+.preview-panel { position: relative; transition: width 0.2s, min-width 0.2s; }
+.source-panel.collapsed { width: 0 !important; min-width: 0 !important; overflow: hidden; border-right: none; }
+.preview-panel.collapsed { width: 0 !important; min-width: 0 !important; overflow: hidden; }
+.source-panel.collapsed + .preview-panel { width: 100% !important; }
+.source-panel:not(.collapsed):has(+ .preview-panel.collapsed) { width: 100% !important; }
+
+/* Clickable source rows */
+.source-row { cursor: pointer; }
+.source-row:hover td { background: #f0fffe !important; }
+</style>
+</head>
+<body>
+
+<!-- Top bar -->
+<div class="topbar">
+  <span class="topbar-logo">Stream</span>
+  <span class="topbar-sep">|</span>
+  <span class="topbar-item">Products</span>
+  <span class="topbar-item">Dazzling Taussig</span>
+  <span class="topbar-item">main</span>
+  <div class="topbar-right">
+    <input class="topbar-search" placeholder="Search Stream..." readonly>
+  </div>
+</div>
+
+<div class="app-layout">
+  <!-- Sidebar -->
+  <nav class="sidebar-nav">
+    <a class="nav-item">Collapse</a>
+    <a class="nav-item">Search Home</a>
+    <a class="nav-item">Worker Groups</a>
+    <a class="nav-item">Workers</a>
+    <a class="nav-item">Outposts</a>
+    <a class="nav-item">Mappings</a>
+    <a class="nav-item">Monitoring</a>
+    <a class="nav-item">Guard</a>
+    <a class="nav-item active">Auto-Parsing</a>
+    <a class="nav-item">Notifications</a>
+    <div style="flex:1"></div>
+    <a class="nav-item">Settings</a>
+    <a class="nav-item">Organization Details</a>
+  </nav>
+
+  <!-- Main -->
+  <div class="main-content">
+    <!-- Content header -->
+    <div class="content-header">
+      <span class="content-title">Sources with Auto-Parsing</span>
+      <span class="header-meta">Workers: 0</span>
+      <div class="header-right">
+        <span class="version-badge">8570118</span>
+        <button class="commit-btn">Commit &amp; Deploy</button>
+      </div>
+    </div>
+
+    <!-- Split pane -->
+    <div class="split-pane">
+      <!-- Left: Source table -->
+      <div class="source-panel" id="source-panel">
+        <div class="collapse-btn collapse-btn-left" onclick="togglePanel('source')" title="Collapse sources">◀</div>
+        <div class="source-toolbar">
+          <input class="filter-input" placeholder="Filter Sources" id="filter-input" oninput="filterSources()">
+          <div class="autoparse-all">
+            <span>Auto-Parse all</span>
+            <label class="toggle">
+              <input type="checkbox" id="master-toggle" onchange="toggleAll(this.checked)">
+              <span class="toggle-track"></span>
+            </label>
+          </div>
+        </div>
+        <div class="source-table">
+          <table>
+            <thead>
+              <tr>
+                <th onclick="sortSources('autoparse')" style="cursor:pointer">Auto-Parse <span class="sort-icon" id="sort-autoparse">▼</span></th>
+                <th onclick="sortSources('id')" style="cursor:pointer">Source <span class="sort-icon" id="sort-id">▼</span></th>
+                <th onclick="sortSources('type')" style="cursor:pointer">Type <span class="sort-icon" id="sort-type">▼</span></th>
+                <th onclick="sortSources('enabled')" style="cursor:pointer">Enabled <span class="sort-icon" id="sort-enabled">▼</span></th>
+                <th onclick="sortSources('connected')" style="cursor:pointer">Status <span class="sort-icon" id="sort-connected">▼</span></th>
+              </tr>
+            </thead>
+            <tbody id="source-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Right: Preview panel -->
+      <div class="preview-panel" id="preview-panel">
+        <div class="collapse-btn collapse-btn-right" onclick="togglePanel('preview')" title="Collapse preview">▶</div>
+        <div class="preview-tabs">
+          <div class="preview-tab" id="tab-sample" onclick="switchPreviewTab('sample')">Sample Data</div>
+          <div class="preview-tab active" id="tab-simple" onclick="switchPreviewTab('simple')">Simple Preview</div>
+          <div class="preview-tab" id="tab-full" onclick="switchPreviewTab('full')">Full Preview</div>
+        </div>
+
+        <!-- Sample Data content -->
+        <div class="preview-content" id="content-sample" style="display:none">
+          <p class="sample-header-desc">
+            Capture and manage sample data by source. Select a sample to preview auto-parsing results with green-highlighted extracted fields.
+          </p>
+          <div class="sample-actions">
+            <button class="sample-action-btn" onclick="openCaptureDialog()">Capture Data</button>
+            <button class="sample-action-btn">Import Data</button>
+          </div>
+          <div class="sample-filters">
+            <select id="filter-source-name" onchange="renderSamplesTable()">
+              <option value="">All Sources</option>
+            </select>
+            <select id="filter-source-type" onchange="renderSamplesTable()">
+              <option value="">All Source Types</option>
+            </select>
+            <input class="sample-search" id="filter-sample-search" placeholder="Search by name..." oninput="renderSamplesTable()">
+          </div>
+          <table class="sample-table">
+            <thead>
+              <tr>
+                <th>Sample Name</th>
+                <th>Source</th>
+                <th>Type</th>
+                <th>Date</th>
+                <th>Events</th>
+                <th>Size</th>
+                <th>Preview</th>
+              </tr>
+            </thead>
+            <tbody id="sample-tbody"></tbody>
+          </table>
+        </div>
+
+        <!-- Simple Preview content -->
+        <div id="content-simple" style="display:flex; flex-direction:column; flex:1; overflow:hidden;">
+          <div class="sample-filter-bar">
+            <select id="simple-filter-source" onchange="updatePreviewSamples('simple')">
+              <option value="">All Sources</option>
+            </select>
+            <select id="simple-filter-type" onchange="updatePreviewSamples('simple')">
+              <option value="">All Source Types</option>
+            </select>
+            <input class="sample-filter-search" id="simple-filter-search" placeholder="Search samples..." oninput="updatePreviewSamples('simple')">
+          </div>
+          <div class="preview-toolbar">
+            <div>
+              <label>Sample data file</label>
+              <select id="preview-sample-select" onchange="loadPreviewSample(this.value)">
+                <option value="">Select a sample...</option>
+              </select>
+            </div>
+            <div>
+              <label>Pipeline</label>
+              <select><option>cribl_autoparse</option></select>
+            </div>
+            <button class="run-btn" onclick="runPreview()">▶ Run</button>
+          </div>
+          <div style="display:flex; align-items:center; gap:8px; padding:6px 16px; border-bottom:1px solid #e8e8e8; background:#fff;">
+            <div class="in-out-toggle">
+              <button class="in-out-btn" onclick="toggleInOut('in', this)">IN</button>
+              <button class="in-out-btn active" onclick="toggleInOut('out', this)">OUT</button>
+            </div>
+            <span class="stats-bar"></span>
+            <div class="toolbar-icons">
+              <div class="toolbar-icon">▽</div>
+              <div class="toolbar-icon">{}</div>
+              <div class="toolbar-icon">≡</div>
+              <div class="toolbar-icon">Q</div>
+              <div class="toolbar-icon">M</div>
+            </div>
+            <span class="fields-select">Select Fields (6 of 6)</span>
+          </div>
+          <div class="event-list" id="event-list"></div>
+        </div>
+
+        <!-- Full Preview content -->
+        <div class="preview-content" id="content-full" style="display:none">
+          <div class="sample-filter-bar" style="margin:-16px -16px 0; padding:8px 16px; border-bottom:1px solid #e8e8e8;">
+            <select id="full-filter-source" onchange="updatePreviewSamples('full')">
+              <option value="">All Sources</option>
+            </select>
+            <select id="full-filter-type" onchange="updatePreviewSamples('full')">
+              <option value="">All Source Types</option>
+            </select>
+            <input class="sample-filter-search" id="full-filter-search" placeholder="Search samples..." oninput="updatePreviewSamples('full')">
+          </div>
+          <div class="preview-toolbar" style="padding:10px 16px; border-bottom:1px solid #e8e8e8;">
+            <div>
+              <label>Sample data file</label>
+              <select id="full-preview-sample" onchange="loadFullPreviewSample(this.value)">
+                <option value="">Select a sample...</option>
+              </select>
+            </div>
+            <div>
+              <label>Source / Entry Point</label>
+              <select><option>criblMetrics:CriblMetrics</option></select>
+            </div>
+            <div>
+              <label>Destination / Exit Point</label>
+              <select><option>Destination pipeline</option><option>Preprocessing pipeline</option></select>
+            </div>
+            <button class="run-btn" onclick="runFullPreview()">▶ Run</button>
+          </div>
+          <div style="display:flex; align-items:center; gap:8px; padding:8px 0; border-bottom:1px solid #e8e8e8;">
+            <div class="in-out-toggle">
+              <button class="in-out-btn" onclick="toggleFullInOut('in', this)" id="full-in-btn">IN</button>
+              <button class="in-out-btn active" onclick="toggleFullInOut('out', this)" id="full-out-btn">OUT</button>
+            </div>
+            <span id="full-stats" style="font-size:11px; color:#595959;"></span>
+          </div>
+          <div id="full-event-list" style="margin-top:12px; font-family:monospace; font-size:11px; color:#595959;">
+            <p style="color:#8c8c8c;">Select a sample data file and click <b>▶ Run</b> to preview auto-parsing results.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Capture Dialog -->
+<div class="dialog-overlay" id="capture-dialog" onclick="closeCaptureDialog()">
+  <div class="dialog" onclick="event.stopPropagation()">
+    <h3>Capture Data</h3>
+    <div class="form-field">
+      <label>Source</label>
+      <select id="capture-source"></select>
+    </div>
+    <div class="form-field">
+      <label>Max Events</label>
+      <input type="number" id="capture-max" value="100" min="1" max="10000">
+    </div>
+    <div class="form-field">
+      <label>Duration (seconds)</label>
+      <input type="number" id="capture-duration" value="10" min="1" max="60">
+    </div>
+    <div class="capture-progress" id="capture-progress">
+      <div class="progress-bar"><div class="progress-fill" id="progress-fill"></div></div>
+      <div class="progress-text" id="progress-text">Capturing...</div>
+    </div>
+    <div class="dialog-actions">
+      <button class="btn btn-cancel" onclick="closeCaptureDialog()">Cancel</button>
+      <button class="btn btn-primary" id="capture-btn" onclick="startCapture()">Start Capture</button>
+    </div>
+  </div>
+</div>
+
+<!-- Source Action Menu -->
+<div class="source-action-menu" id="source-action-menu">
+  <div class="source-action-title"></div>
+  <div class="source-action-item" onclick="sourceActionConfigure(this)">
+    <span class="source-action-icon">⚙</span> Configure Source
+  </div>
+  <div class="source-action-item" id="source-action-simple" onclick="sourceActionPreview('simple')">
+    <span class="source-action-icon">▶</span> Simple Preview
+  </div>
+  <div class="source-action-item" id="source-action-full" onclick="sourceActionPreview('full')">
+    <span class="source-action-icon">▶</span> Full Preview
+  </div>
+  <div class="source-action-divider" id="source-action-capture-divider"></div>
+  <div class="source-action-item source-action-capture" id="source-action-capture" onclick="sourceActionCapture()">
+    <span class="source-action-icon">⏺</span> Capture Data
+  </div>
+  <div class="source-action-hint" id="source-action-no-samples">No samples for this source</div>
+</div>
+
+<script>
+// Mock sources
+const SOURCES = [
+  { id: 'fringilla_in', type: 'Syslog', enabled: true, connected: true, autoparse: true },
+  { id: 'parturie_loki', type: 'Loki', enabled: true, connected: true, autoparse: false },
+  { id: 'lorem_collect', type: 'REST Collect', enabled: true, connected: true, autoparse: true },
+  { id: 'malesua_elastic', type: 'Elastic', enabled: false, connected: false, autoparse: false },
+  { id: 'fringilla_graf', type: 'Grafana', enabled: true, connected: true, autoparse: true },
+  { id: 'malesua_metrics', type: 'Metrics', enabled: true, connected: true, autoparse: true },
+  { id: 'ferment_wiz', type: 'Wiz', enabled: true, connected: true, autoparse: false },
+  { id: 'inceptos_raw', type: 'RawHTTP', enabled: true, connected: true, autoparse: true },
+  { id: 'parturie_svc', type: 'ServiceNow', enabled: true, connected: true, autoparse: true },
+  { id: 'parturie_rest', type: 'REST Collect', enabled: true, connected: true, autoparse: true },
+  { id: 'bibendum_wiz', type: 'Wiz', enabled: true, connected: true, autoparse: true },
+  { id: 'ullamco_rest', type: 'REST Collect', enabled: true, connected: true, autoparse: false },
+  { id: 'quam_tcp', type: 'TCP', enabled: true, connected: true, autoparse: true },
+  { id: 'magna_metrics', type: 'Metrics', enabled: false, connected: false, autoparse: true },
+  { id: 'malesua_wiz2', type: 'Wiz', enabled: true, connected: true, autoparse: true },
+  { id: 'bibendum_rest2', type: 'REST Collect', enabled: true, connected: true, autoparse: false },
+  { id: 'tortor_svc', type: 'ServiceNow', enabled: true, connected: true, autoparse: false },
+  { id: 'venenat_graf', type: 'Grafana', enabled: true, connected: true, autoparse: false },
+  { id: 'vestibul_met', type: 'Metrics', enabled: true, connected: true, autoparse: false },
+];
+
+const SAMPLES = [
+  { id: 'pan_firewall_20260804-082003', source: 'fringilla_in', sourceType: 'Syslog', date: '2026-08-04', events: 250, size: '48KB' },
+  { id: 'aws_alb_20260804-082001', source: 'lorem_collect', sourceType: 'REST Collect', date: '2026-08-04', events: 100, size: '22KB' },
+  { id: 'cloudwatch_lambda_20260804-082003', source: 'inceptos_raw', sourceType: 'RawHTTP', date: '2026-08-04', events: 50, size: '12KB' },
+  { id: 'sysmon_events_20260803-141522', source: 'parturie_svc', sourceType: 'ServiceNow', date: '2026-08-03', events: 180, size: '65KB' },
+  { id: 'csv_audit_20260803-091000', source: 'quam_tcp', sourceType: 'TCP', date: '2026-08-03', events: 75, size: '8KB' },
+  { id: 'grafana_metrics_20260802-160045', source: 'fringilla_graf', sourceType: 'Grafana', date: '2026-08-02', events: 320, size: '41KB' },
+  { id: 'wiz_alerts_20260801-110030', source: 'ferment_wiz', sourceType: 'Wiz', date: '2026-08-01', events: 45, size: '15KB' },
+  { id: 'elastic_logs_20260731-080012', source: 'malesua_elastic', sourceType: 'Elastic', date: '2026-07-31', events: 200, size: '55KB' },
+];
+
+// Preview mock data - events before running (just raw + basic metadata)
+const PREVIEW_EVENTS_RAW = [
+  {
+    time: '2026-08-04\n08:20:03.012\n-07:00',
+    raw: 'source=pan:firewall:traffic time="2026-08-04T15:20:03.012Z" src_ip=192.168.1.248 dst_ip=10.0.0.91 src_port=56144 dst_port=22 proto=TCP action=allow bytes_sent=47479 bytes_recv=144585 rule="Default-...',
+  },
+  {
+    time: '2026-08-04\n08:20:02.789\n-07:00',
+    raw: 'source=pan:firewall:traffic time="2026-08-04T15:20:02.789Z" src_ip=192.168.1.163 dst_ip=10.0.0.163 src_port=33863 dst_port=8080 proto=TCP action=allow bytes_sent=23921 bytes_recv=142477 rule="Defau...',
+  },
+  {
+    time: '2026-08-04\n08:20:01.456\n-07:00',
+    raw: 'http 2026-08-04T15:20:01.456Z app/alb:aws:access_logs/50dc6c495c0c9188 203.0.113.47:49152 10.0.1.69:80 0.001 0.002 0.000 200 200 120 3500 "GET http://example.com:80/api/v1/health HTTP/1.1" "Mozill...',
+  },
+  {
+    time: '2026-08-04\n08:20:03.012\n-07:00',
+    raw: '{"source": "cloudwatch:aws:lambda", "timestamp": "2026-08-04T15:20:03.012Z", "request_id": "req-json-1009", "data": {"action": "GetUser", "status_code": 200, "latency_ms": 64, "user_id": "user_775"}}',
+  },
+  {
+    time: '2026-08-04\n08:20:00.123\n-07:00',
+    raw: 's3:audit:db_exports,2026-08-04T15:20:00.123Z,admin_usr_6,DELETE,users,FAILED,512',
+  },
+  {
+    time: '2026-08-04\n08:20:00.123\n-07:00',
+    raw: 'source=wtn:sysmon:events time="2026-08-04T15:20:00.123Z" EventID=1 Image="C:\\Windows\\System32\\cmd.exe" ProcessId=3707 ParentImage="C:\\Windows\\explorer.exe" User="DOMAIN\\user1" CommandLine="cmd.exe ...',
+  },
+  {
+    time: '2026-08-04\n08:20:00.123\n-07:00',
+    raw: '{"source": "cloudwatch:aws:lambda", "timestamp": "2026-08-04T15:20:00.123Z", "request_id": "req-json-1001", "data": {"action": "GetUser", "status_code": 500, "latency_ms": 107, "user_id": "user_672"}}',
+  },
+  {
+    time: '2026-08-04\n08:20:04.345\n-07:00',
+    raw: 's3:audit:db_exports,2026-08-04T15:20:04.345Z,admin_usr_11,UPDATE,inventory,SUCCESS,526',
+  },
+];
+
+// After running auto-parse: fields extracted per event
+const PREVIEW_EVENTS_PARSED = [
+  {
+    time: '2026-08-04\n08:20:03.012\n-07:00',
+    raw: 'source=pan:firewall:traffic time="2026-08-04T15:20:03.012Z" src_ip=192.168.1.248 dst_ip=10.0.0.91 src_port=56144 dst_port=22 proto=TCP action=allow bytes_sent=47479 bytes_recv=144585 rule="Default-...',
+    _time: '1785856803.012',
+    fields: [
+      { name: 'action', value: 'allow', type: 'green' },
+      { name: 'bytes_recv', value: '144585', type: 'green' },
+      { name: 'bytes_sent', value: '47479', type: 'green' },
+      { name: 'cribl_breaker', value: 'Break on newlines', type: 'blue' },
+      { name: 'cribl_pipe', value: 'mixed-log-parsers_1785892361525', type: 'blue' },
+      { name: 'dst_ip', value: '10.0.0.91', type: 'green' },
+      { name: 'dst_port', value: '22', type: 'green' },
+      { name: 'proto', value: 'TCP', type: 'green' },
+      { name: 'rule', value: 'Default-Allow-Web', type: 'green' },
+      { name: 'source', value: 'pan:firewall:traffic', type: 'green' },
+      { name: 'src_ip', value: '192.168.1.248', type: 'green' },
+      { name: 'src_port', value: '56144', type: 'green' },
+      { name: 'time', value: '2026-08-04T15:20:03.012Z', type: 'green' },
+    ]
+  },
+  {
+    time: '2026-08-04\n08:20:02.789\n-07:00',
+    raw: 'source=pan:firewall:traffic time="2026-08-04T15:20:02.789Z" src_ip=192.168.1.163 dst_ip=10.0.0.163 src_port=33863 dst_port=8080 proto=TCP action=allow bytes_sent=23921 bytes_recv=142477 rule="Defau...',
+    _time: '1785856802.789',
+    fields: [
+      { name: 'action', value: 'allow', type: 'green' },
+      { name: 'bytes_recv', value: '142477', type: 'green' },
+      { name: 'bytes_sent', value: '23921', type: 'green' },
+      { name: 'cribl_breaker', value: 'Break on newlines', type: 'blue' },
+      { name: 'cribl_pipe', value: 'mixed-log-parsers_1785892361525', type: 'blue' },
+      { name: 'dst_ip', value: '10.0.0.163', type: 'green' },
+      { name: 'dst_port', value: '8080', type: 'green' },
+      { name: 'proto', value: 'TCP', type: 'green' },
+      { name: 'rule', value: 'Default-Allow-Web', type: 'green' },
+      { name: 'source', value: 'pan:firewall:traffic', type: 'green' },
+      { name: 'src_ip', value: '192.168.1.163', type: 'green' },
+      { name: 'src_port', value: '33863', type: 'green' },
+      { name: 'time', value: '2026-08-04T15:20:02.789Z', type: 'green' },
+    ]
+  },
+  {
+    time: '2026-08-04\n08:20:01.456\n-07:00',
+    raw: 'http 2026-08-04T15:20:01.456Z app/alb:aws:access_logs/50dc6c495c0c9188 203.0.113.47:49152 10.0.1.69:80 0.001 0.002 0.000 200 200 120 3500 "GET http://example.com:80/api/v1/health HTTP/1.1" "Mozill...',
+    _time: '1785856801.456',
+    fields: [
+      { name: 'alb_resource', value: 'app/alb:aws:access_logs/50dc6c495c0c9188', type: 'green' },
+      { name: 'alb_type', value: 'http', type: 'green' },
+      { name: 'client_endpoint', value: '203.0.113.47:49152', type: 'green' },
+      { name: 'cribl_breaker', value: 'Break on newlines', type: 'blue' },
+      { name: 'cribl_pipe', value: 'mixed-log-parsers_1785892361525', type: 'blue' },
+      { name: 'elb_status_code', value: '200', type: 'green' },
+      { name: 'received_bytes', value: '120', type: 'green' },
+      { name: 'request', value: 'GET http://example.com:80/api/v1/health HTTP/1.1', type: 'green' },
+      { name: 'request_processing_time', value: '0.001', type: 'green' },
+      { name: 'response_processing_time', value: '0.000', type: 'green' },
+      { name: 'sent_bytes', value: '3500', type: 'green' },
+      { name: 'ssl_cipher', value: 'ECDHE-RSA-AES128-GCM-SHA256', type: 'green' },
+      { name: 'ssl_protocol', value: 'TLSv1.2', type: 'green' },
+    ]
+  },
+  {
+    time: '2026-08-04\n08:20:03.012\n-07:00',
+    raw: '{"source": "cloudwatch:aws:lambda", "timestamp": "2026-08-04T15:20:03.012Z", "request_id": "req-json-1009", "data": {"action": "GetUser", "status_code": 200, "latency_ms": 64, "user_id": "user_775"}}',
+    _time: '1785856803.012',
+    fields: [
+      { name: 'action', value: 'GetUser', type: 'green' },
+      { name: 'cribl_breaker', value: 'Break on newlines', type: 'blue' },
+      { name: 'cribl_pipe', value: 'mixed-log-parsers_1785892361525', type: 'blue' },
+      { name: 'latency_ms', value: '64', type: 'green' },
+      { name: 'request_id', value: 'req-json-1009', type: 'green' },
+      { name: 'source', value: 'cloudwatch:aws:lambda', type: 'green' },
+      { name: 'status_code', value: '200', type: 'green' },
+      { name: 'timestamp', value: '2026-08-04T15:20:03.012Z', type: 'green' },
+      { name: 'user_id', value: 'user_775', type: 'green' },
+    ]
+  },
+  {
+    time: '2026-08-04\n08:20:00.123\n-07:00',
+    raw: 's3:audit:db_exports,2026-08-04T15:20:00.123Z,admin_usr_6,DELETE,users,FAILED,512',
+    _time: '1785856800.123',
+    fields: [
+      { name: 'action', value: 'DELETE', type: 'green' },
+      { name: 'cribl_breaker', value: 'Break on newlines', type: 'blue' },
+      { name: 'cribl_pipe', value: 'mixed-log-parsers_1785892361525', type: 'blue' },
+      { name: 'database', value: 'users', type: 'green' },
+      { name: 'result', value: 'FAILED', type: 'green' },
+      { name: 'size', value: '512', type: 'green' },
+      { name: 'source', value: 's3:audit:db_exports', type: 'green' },
+      { name: 'user', value: 'admin_usr_6', type: 'green' },
+    ]
+  },
+  {
+    time: '2026-08-04\n08:20:00.123\n-07:00',
+    raw: 'source=wtn:sysmon:events time="2026-08-04T15:20:00.123Z" EventID=1 Image="C:\\Windows\\System32\\cmd.exe" ProcessId=3707 ParentImage="C:\\Windows\\explorer.exe" User="DOMAIN\\user1" CommandLine="cmd.exe ...',
+    _time: '1785856800.123',
+    fields: [
+      { name: 'CommandLine', value: 'cmd.exe', type: 'green' },
+      { name: 'cribl_breaker', value: 'Break on newlines', type: 'blue' },
+      { name: 'cribl_pipe', value: 'mixed-log-parsers_1785892361525', type: 'blue' },
+      { name: 'EventID', value: '1', type: 'green' },
+      { name: 'Image', value: 'C:\\Windows\\System32\\cmd.exe', type: 'green' },
+      { name: 'ParentImage', value: 'C:\\Windows\\explorer.exe', type: 'green' },
+      { name: 'ProcessId', value: '3707', type: 'green' },
+      { name: 'source', value: 'wtn:sysmon:events', type: 'green' },
+      { name: 'User', value: 'DOMAIN\\user1', type: 'green' },
+    ]
+  },
+  {
+    time: '2026-08-04\n08:20:00.123\n-07:00',
+    raw: '{"source": "cloudwatch:aws:lambda", "timestamp": "2026-08-04T15:20:00.123Z", "request_id": "req-json-1001", "data": {"action": "GetUser", "status_code": 500, "latency_ms": 107, "user_id": "user_672"}}',
+    _time: '1785856800.123',
+    fields: [
+      { name: 'action', value: 'GetUser', type: 'green' },
+      { name: 'cribl_breaker', value: 'Break on newlines', type: 'blue' },
+      { name: 'cribl_pipe', value: 'mixed-log-parsers_1785892361525', type: 'blue' },
+      { name: 'latency_ms', value: '107', type: 'green' },
+      { name: 'request_id', value: 'req-json-1001', type: 'green' },
+      { name: 'source', value: 'cloudwatch:aws:lambda', type: 'green' },
+      { name: 'status_code', value: '500', type: 'green' },
+      { name: 'timestamp', value: '2026-08-04T15:20:00.123Z', type: 'green' },
+      { name: 'user_id', value: 'user_672', type: 'green' },
+    ]
+  },
+  {
+    time: '2026-08-04\n08:20:04.345\n-07:00',
+    raw: 's3:audit:db_exports,2026-08-04T15:20:04.345Z,admin_usr_11,UPDATE,inventory,SUCCESS,526',
+    _time: '1785856804.345',
+    fields: [
+      { name: 'action', value: 'UPDATE', type: 'green' },
+      { name: 'cribl_breaker', value: 'Break on newlines', type: 'blue' },
+      { name: 'cribl_pipe', value: 'mixed-log-parsers_1785892361525', type: 'blue' },
+      { name: 'database', value: 'inventory', type: 'green' },
+      { name: 'result', value: 'SUCCESS', type: 'green' },
+      { name: 'size', value: '526', type: 'green' },
+      { name: 'source', value: 's3:audit:db_exports', type: 'green' },
+      { name: 'user', value: 'admin_usr_11', type: 'green' },
+    ]
+  },
+];
+
+let hasRun = false;
+
+// Render source table
+function renderSources(filter = '') {
+  const tbody = document.getElementById('source-tbody');
+  const filtered = SOURCES.filter(s =>
+    !filter || s.id.toLowerCase().includes(filter.toLowerCase()) || s.type.toLowerCase().includes(filter.toLowerCase())
+  );
+  tbody.innerHTML = filtered.map((s, i) => `
+    <tr class="source-row" onclick="showSourceActions(event, '${s.id}', '${s.type}')">
+      <td onclick="event.stopPropagation()">
+        <label class="toggle">
+          <input type="checkbox" ${s.autoparse ? 'checked' : ''} onchange="toggleSource('${s.id}', this.checked)">
+          <span class="toggle-track"></span>
+        </label>
+      </td>
+      <td style="font-weight:500">${s.id}</td>
+      <td>${s.type}</td>
+      <td><span class="enabled-dot ${s.enabled ? 'on' : 'off'}"></span></td>
+      <td>
+        <span class="status-text">
+          <span class="status-dot ${s.connected ? 'green' : 'gray'}"></span>
+          ${s.connected ? 'Connected' : 'Disabled'}
+        </span>
+      </td>
+    </tr>
+  `).join('');
+  updateMasterToggle();
+}
+
+// Source action popover
+function showSourceActions(event, sourceId, sourceType) {
+  event.stopPropagation();
+  closeSourceActions();
+  const menu = document.getElementById('source-action-menu');
+  menu.dataset.source = sourceId;
+  menu.dataset.type = sourceType;
+  menu.querySelector('.source-action-title').textContent = sourceId;
+
+  // Check if source has samples
+  const hasSamples = SAMPLES.some(s => s.source === sourceId);
+  document.getElementById('source-action-capture-divider').style.display = hasSamples ? 'none' : 'block';
+  document.getElementById('source-action-capture').style.display = hasSamples ? 'none' : 'flex';
+  document.getElementById('source-action-no-samples').style.display = hasSamples ? 'none' : 'block';
+
+  const rect = event.currentTarget.getBoundingClientRect();
+  menu.style.top = (rect.bottom + 4) + 'px';
+  menu.style.left = (rect.left + 20) + 'px';
+  menu.classList.add('show');
+
+  setTimeout(() => document.addEventListener('click', closeSourceActions, { once: true }), 0);
+}
+
+function closeSourceActions() {
+  document.getElementById('source-action-menu').classList.remove('show');
+}
+
+function sourceActionConfigure(el) {
+  const sourceId = el.closest('.source-action-menu').dataset.source;
+  closeSourceActions();
+  alert(`Opening configuration for source: ${sourceId}\n\n(In production, this would navigate to the source settings page.)`);
+}
+
+function sourceActionPreview(tab) {
+  const menu = document.getElementById('source-action-menu');
+  const sourceId = menu.dataset.source;
+  const sourceType = menu.dataset.type;
+  closeSourceActions();
+
+  const prefix = tab === 'simple' ? 'simple' : 'full';
+  // Set filter to this source
+  const sourceSelect = document.getElementById(`${prefix}-filter-source`);
+  if (sourceSelect) sourceSelect.value = sourceId;
+  // Clear type filter (source is specific enough)
+  const typeSelect = document.getElementById(`${prefix}-filter-type`);
+  if (typeSelect) typeSelect.value = '';
+  // Clear search
+  const searchInput = document.getElementById(`${prefix}-filter-search`);
+  if (searchInput) searchInput.value = '';
+
+  // Update samples list and switch tab
+  updatePreviewSamples(prefix);
+  switchPreviewTab(tab);
+
+  // Auto-select first matching sample if available
+  const selectId = prefix === 'simple' ? 'preview-sample-select' : 'full-preview-sample';
+  const select = document.getElementById(selectId);
+  if (select.options.length > 1) {
+    select.selectedIndex = 1;
+  }
+}
+
+function sourceActionCapture() {
+  const menu = document.getElementById('source-action-menu');
+  const sourceId = menu.dataset.source;
+  closeSourceActions();
+
+  // Open capture dialog pre-configured for this source
+  openCaptureDialog();
+  const captureSource = document.getElementById('capture-source');
+  captureSource.value = sourceId;
+}
+
+function filterSources() {
+  renderSources(document.getElementById('filter-input').value);
+}
+
+let sortColumn = 'id';
+let sortAsc = true;
+
+function sortSources(column) {
+  if (sortColumn === column) {
+    sortAsc = !sortAsc;
+  } else {
+    sortColumn = column;
+    sortAsc = true;
+  }
+  // Update sort icons
+  document.querySelectorAll('.sort-icon').forEach(el => el.textContent = '▼');
+  const icon = document.getElementById('sort-' + column);
+  if (icon) icon.textContent = sortAsc ? '▲' : '▼';
+
+  SOURCES.sort((a, b) => {
+    let va, vb;
+    if (column === 'autoparse') { va = a.autoparse ? 1 : 0; vb = b.autoparse ? 1 : 0; }
+    else if (column === 'enabled') { va = a.enabled ? 1 : 0; vb = b.enabled ? 1 : 0; }
+    else if (column === 'connected') { va = a.connected ? 1 : 0; vb = b.connected ? 1 : 0; }
+    else { va = (a[column] || '').toLowerCase(); vb = (b[column] || '').toLowerCase(); }
+    if (va < vb) return sortAsc ? -1 : 1;
+    if (va > vb) return sortAsc ? 1 : -1;
+    return 0;
+  });
+  renderSources(document.getElementById('filter-input').value);
+}
+
+function toggleSource(id, checked) {
+  const s = SOURCES.find(x => x.id === id);
+  if (s) s.autoparse = checked;
+  updateMasterToggle();
+}
+
+function toggleAll(checked) {
+  SOURCES.forEach(s => s.autoparse = checked);
+  renderSources(document.getElementById('filter-input').value);
+}
+
+function updateMasterToggle() {
+  const all = SOURCES.every(s => s.autoparse);
+  document.getElementById('master-toggle').checked = all;
+}
+
+// Preview tabs
+function switchPreviewTab(tab) {
+  document.querySelectorAll('.preview-tab').forEach(t => t.classList.remove('active'));
+  document.getElementById('tab-' + tab).classList.add('active');
+  document.getElementById('content-sample').style.display = tab === 'sample' ? 'block' : 'none';
+  document.getElementById('content-simple').style.display = tab === 'simple' ? 'flex' : 'none';
+  document.getElementById('content-full').style.display = tab === 'full' ? 'block' : 'none';
+}
+
+let showOut = true;
+
+function toggleInOut(mode, btn) {
+  btn.parentElement.querySelectorAll('.in-out-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  showOut = (mode === 'out');
+  renderEvents();
+}
+
+function renderEvents() {
+  const list = document.getElementById('event-list');
+  const events = (hasRun && showOut) ? PREVIEW_EVENTS_PARSED : PREVIEW_EVENTS_RAW;
+
+  if (!document.getElementById('preview-sample-select').value) {
+    list.innerHTML = '<div class="no-results">Select a sample data file and click <b>▶ Run</b> to preview auto-parsing results.</div>';
+    return;
+  }
+
+  const showFields = hasRun && showOut;
+  const totalFields = showFields ? events.reduce((sum, ev) => sum + (ev.fields?.length || 0), 0) : 0;
+
+  list.innerHTML = events.map((ev, i) => {
+    const fieldsHtml = showFields && ev.fields ? ev.fields.map(f => {
+      const bullet = (typeof f.value === 'string' && !isNaN(f.value)) ? '#' : '○';
+      return `<div class="field-line ${f.type}">
+        <span class="field-bullet">${bullet}</span>
+        <span class="field-name">${f.name}:</span>
+        <span class="field-val">${f.value}</span>
+      </div>`;
+    }).join('') : '';
+
+    const timeHtml = showFields && ev._time
+      ? `<div class="field-line"><span class="field-bullet">#</span><span class="field-name">_time:</span><span class="field-val">${ev._time}</span></div>`
+      : '';
+
+    const criblFields = showFields
+      ? `<div class="field-line blue"><span class="field-bullet">○</span><span class="field-name">cribl:</span><span class="field-val">yes</span></div>`
+      : '';
+
+    return `<div class="event-row">
+      <div class="event-num">${i + 1}</div>
+      <div class="event-time">${ev.time.replace(/\n/g, '<br>')}</div>
+      <div class="event-content">
+        <div class="raw-line">○ _raw: ${ev.raw}</div>
+        <span class="show-more">Show more</span>
+        ${timeHtml}
+        ${criblFields}
+        ${fieldsHtml}
+      </div>
+    </div>`;
+  }).join('');
+
+  // Update stats bar
+  const statsEl = document.querySelector('.stats-bar');
+  if (statsEl && showFields) {
+    statsEl.innerHTML = `↕ 1966.7% fields → 104.5% bytes`;
+  } else if (statsEl) {
+    statsEl.innerHTML = '';
+  }
+}
+
+function loadPreviewSample(val) {
+  hasRun = false;
+  renderEvents();
+}
+
+function runPreview() {
+  const select = document.getElementById('preview-sample-select');
+  // Auto-select first sample if none chosen
+  if (!select.value && select.options.length > 1) {
+    select.value = select.options[1].value;
+  }
+  if (!select.value) return;
+  hasRun = true;
+  showOut = true;
+  // Set OUT active
+  const btns = document.querySelectorAll('.in-out-btn');
+  btns.forEach(b => b.classList.remove('active'));
+  btns[1]?.classList.add('active');
+  renderEvents();
+  // Update field count
+  const fieldsSpan = document.querySelector('.fields-select');
+  if (fieldsSpan) fieldsSpan.textContent = 'Select Fields (62 of 62)';
+}
+
+// Full Preview tab
+let fullHasRun = false;
+let fullShowOut = true;
+
+function toggleFullInOut(mode, btn) {
+  document.getElementById('full-in-btn').classList.remove('active');
+  document.getElementById('full-out-btn').classList.remove('active');
+  btn.classList.add('active');
+  fullShowOut = (mode === 'out');
+  renderFullEvents();
+}
+
+function runFullPreview() {
+  fullHasRun = true;
+  fullShowOut = true;
+  document.getElementById('full-in-btn').classList.remove('active');
+  document.getElementById('full-out-btn').classList.add('active');
+  renderFullEvents();
+}
+
+function renderFullEvents() {
+  const list = document.getElementById('full-event-list');
+  const statsEl = document.getElementById('full-stats');
+  const events = (fullHasRun && fullShowOut) ? PREVIEW_EVENTS_PARSED : PREVIEW_EVENTS_RAW;
+
+  if (!fullHasRun) {
+    list.innerHTML = '<p style="color:#8c8c8c;">Select a sample data file and click <b>▶ Run</b> to preview auto-parsing results.</p>';
+    statsEl.textContent = '';
+    return;
+  }
+
+  const showFields = fullHasRun && fullShowOut;
+  statsEl.textContent = showFields ? '↕ 1966.7% fields → 104.5% bytes' : '';
+
+  list.innerHTML = events.map((ev, i) => {
+    const fieldsHtml = showFields && ev.fields ? ev.fields.map(f => {
+      const bullet = (typeof f.value === 'string' && !isNaN(f.value)) ? '#' : '○';
+      return `<div class="field-line ${f.type}">
+        <span class="field-bullet">${bullet}</span>
+        <span class="field-name">${f.name}:</span>
+        <span class="field-val">${f.value}</span>
+      </div>`;
+    }).join('') : '';
+
+    const timeHtml = showFields && ev._time
+      ? `<div class="field-line"><span class="field-bullet">#</span><span class="field-name">_time:</span><span class="field-val">${ev._time}</span></div>`
+      : '';
+
+    const criblFields = showFields
+      ? `<div class="field-line blue"><span class="field-bullet">○</span><span class="field-name">cribl:</span><span class="field-val">yes</span></div>`
+      : '';
+
+    return `<div class="event-row">
+      <div class="event-num">${i + 1}</div>
+      <div class="event-time">${ev.time.replace(/\n/g, '<br>')}</div>
+      <div class="event-content">
+        <div class="raw-line">○ _raw: ${ev.raw}</div>
+        <span class="show-more">Show more</span>
+        ${timeHtml}
+        ${criblFields}
+        ${fieldsHtml}
+      </div>
+    </div>`;
+  }).join('');
+}
+
+// Samples table with filtering
+let selectedSampleId = null;
+
+function getFilteredSamples() {
+  const sourceName = document.getElementById('filter-source-name')?.value || '';
+  const sourceType = document.getElementById('filter-source-type')?.value || '';
+  const search = document.getElementById('filter-sample-search')?.value?.toLowerCase() || '';
+
+  return SAMPLES.filter(s => {
+    if (sourceName && s.source !== sourceName) return false;
+    if (sourceType && s.sourceType !== sourceType) return false;
+    if (search && !s.id.toLowerCase().includes(search)) return false;
+    return true;
+  });
+}
+
+function renderSamplesTable() {
+  const filtered = getFilteredSamples();
+  const tbody = document.getElementById('sample-tbody');
+
+  // Group by date
+  const byDate = {};
+  filtered.forEach(s => {
+    if (!byDate[s.date]) byDate[s.date] = [];
+    byDate[s.date].push(s);
+  });
+
+  let html = '';
+  Object.keys(byDate).sort().reverse().forEach(date => {
+    html += `<tr><td colspan="7" class="date-group">${date}</td></tr>`;
+    byDate[date].forEach(s => {
+      html += `<tr class="${selectedSampleId === s.id ? 'selected' : ''}" onclick="selectSampleRow('${s.id}')">
+        <td style="font-weight:500">${s.id}</td>
+        <td>${s.source}</td>
+        <td><span style="font-size:11px; background:#f0f0f0; padding:1px 6px; border-radius:3px;">${s.sourceType}</span></td>
+        <td>${s.date}</td>
+        <td>${s.events}</td>
+        <td>${s.size}</td>
+        <td><a class="sample-link" href="#" onclick="event.preventDefault(); event.stopPropagation(); previewSample('${s.id}')">Preview →</a></td>
+      </tr>`;
+    });
+  });
+
+  tbody.innerHTML = html || '<tr><td colspan="7" style="text-align:center; color:#8c8c8c; padding:20px;">No samples match filters.</td></tr>';
+
+  // Populate filter dropdowns (only on first render or when samples change)
+  populateFilterDropdowns();
+
+  // Also refresh preview tab dropdowns
+  populatePreviewFilterDropdowns('simple');
+  populatePreviewFilterDropdowns('full');
+  updatePreviewSamples('simple');
+  updatePreviewSamples('full');
+}
+
+function populateFilterDropdowns() {
+  const sourceSelect = document.getElementById('filter-source-name');
+  const typeSelect = document.getElementById('filter-source-type');
+  const currentSource = sourceSelect.value;
+  const currentType = typeSelect.value;
+
+  const sources = [...new Set([...SOURCES.map(s => s.id), ...SAMPLES.map(s => s.source)])].sort();
+  const types = [...new Set([...SOURCES.map(s => s.type), ...SAMPLES.map(s => s.sourceType)])].sort();
+
+  sourceSelect.innerHTML = '<option value="">All Sources</option>' + sources.map(s => `<option value="${s}" ${s === currentSource ? 'selected' : ''}>${s}</option>`).join('');
+  typeSelect.innerHTML = '<option value="">All Source Types</option>' + types.map(t => `<option value="${t}" ${t === currentType ? 'selected' : ''}>${t}</option>`).join('');
+}
+
+function selectSampleRow(sampleId) {
+  selectedSampleId = sampleId;
+  renderSamplesTable();
+}
+
+function previewSample(sampleId) {
+  // Switch to Simple Preview, select the sample, and auto-run
+  const select = document.getElementById('preview-sample-select');
+  select.value = sampleId;
+  switchPreviewTab('simple');
+  hasRun = true;
+  showOut = true;
+  const btns = document.querySelectorAll('.in-out-btn');
+  btns.forEach(b => b.classList.remove('active'));
+  btns[1]?.classList.add('active');
+  renderEvents();
+  const fieldsSpan = document.querySelector('.fields-select');
+  if (fieldsSpan) fieldsSpan.textContent = 'Select Fields (62 of 62)';
+}
+
+// Capture dialog
+function openCaptureDialog() {
+  const select = document.getElementById('capture-source');
+  select.innerHTML = '<option value="">All sources</option>' +
+    SOURCES.map(s => `<option value="${s.id}">${s.id} (${s.type})</option>`).join('');
+  document.getElementById('capture-dialog').classList.add('show');
+  document.getElementById('capture-progress').classList.remove('active');
+  document.getElementById('capture-btn').disabled = false;
+  document.getElementById('capture-btn').textContent = 'Start Capture';
+}
+
+function closeCaptureDialog() {
+  document.getElementById('capture-dialog').classList.remove('show');
+}
+
+function startCapture() {
+  const source = document.getElementById('capture-source').value;
+  const max = parseInt(document.getElementById('capture-max').value) || 100;
+  const duration = parseInt(document.getElementById('capture-duration').value) || 10;
+
+  document.getElementById('capture-btn').disabled = true;
+  document.getElementById('capture-btn').textContent = 'Capturing...';
+  const progress = document.getElementById('capture-progress');
+  const fill = document.getElementById('progress-fill');
+  const text = document.getElementById('progress-text');
+  progress.classList.add('active');
+  fill.style.width = '0%';
+
+  let captured = 0;
+  const interval = setInterval(() => {
+    captured += Math.floor(Math.random() * 15) + 5;
+    if (captured >= max) captured = max;
+    fill.style.width = (captured / max * 100) + '%';
+    text.textContent = `Captured ${captured}/${max} events from ${source || 'all sources'}`;
+    if (captured >= max) {
+      clearInterval(interval);
+      text.textContent = `Done! Captured ${max} events.`;
+      setTimeout(() => {
+        closeCaptureDialog();
+        const now = new Date().toISOString().slice(0,10);
+        const ts = now.replace(/-/g,'') + '-' + new Date().toTimeString().slice(0,8).replace(/:/g,'');
+        const srcObj = SOURCES.find(s => s.id === source);
+        const newSample = {
+          id: `${source || 'all_sources'}_${ts}`,
+          source: source || 'all_sources',
+          sourceType: srcObj?.type || 'Mixed',
+          date: now,
+          events: max,
+          size: Math.round(max * 0.4) + 'KB'
+        };
+        SAMPLES.unshift(newSample);
+        selectedSampleId = newSample.id;
+        renderSamplesTable();
+        switchPreviewTab('sample');
+      }, 600);
+    }
+  }, (duration * 1000) / 10);
+}
+
+// Unified sample filtering for preview tabs
+function getFilteredPreviewSamples(prefix) {
+  const sourceName = document.getElementById(`${prefix}-filter-source`)?.value || '';
+  const sourceType = document.getElementById(`${prefix}-filter-type`)?.value || '';
+  const search = document.getElementById(`${prefix}-filter-search`)?.value?.toLowerCase() || '';
+
+  return SAMPLES.filter(s => {
+    if (sourceName && s.source !== sourceName) return false;
+    if (sourceType && s.sourceType !== sourceType) return false;
+    if (search && !s.id.toLowerCase().includes(search)) return false;
+    return true;
+  });
+}
+
+function updatePreviewSamples(prefix) {
+  const filtered = getFilteredPreviewSamples(prefix);
+  const selectId = prefix === 'simple' ? 'preview-sample-select' : 'full-preview-sample';
+  const select = document.getElementById(selectId);
+  const currentVal = select.value;
+
+  // Group by date
+  const byDate = {};
+  filtered.forEach(s => {
+    if (!byDate[s.date]) byDate[s.date] = [];
+    byDate[s.date].push(s);
+  });
+
+  let html = '<option value="">Select a sample...</option>';
+  Object.keys(byDate).sort().reverse().forEach(date => {
+    html += `<optgroup label="${date}">`;
+    byDate[date].forEach(s => {
+      const selected = s.id === currentVal ? ' selected' : '';
+      html += `<option value="${s.id}"${selected}>${s.id} (${s.source} / ${s.sourceType})</option>`;
+    });
+    html += '</optgroup>';
+  });
+  select.innerHTML = html;
+
+  // Reset run state if sample changed
+  if (!select.value || select.value !== currentVal) {
+    if (prefix === 'simple') { hasRun = false; renderEvents(); }
+    else { fullHasRun = false; renderFullEvents(); }
+  }
+}
+
+function populatePreviewFilterDropdowns(prefix) {
+  const sourceSelect = document.getElementById(`${prefix}-filter-source`);
+  const typeSelect = document.getElementById(`${prefix}-filter-type`);
+  if (!sourceSelect || !typeSelect) return;
+
+  const currentSource = sourceSelect.value;
+  const currentType = typeSelect.value;
+
+  const sources = [...new Set([...SOURCES.map(s => s.id), ...SAMPLES.map(s => s.source)])].sort();
+  const types = [...new Set([...SOURCES.map(s => s.type), ...SAMPLES.map(s => s.sourceType)])].sort();
+
+  sourceSelect.innerHTML = '<option value="">All Sources</option>' +
+    sources.map(s => `<option value="${s}" ${s === currentSource ? 'selected' : ''}>${s}</option>`).join('');
+  typeSelect.innerHTML = '<option value="">All Source Types</option>' +
+    types.map(t => `<option value="${t}" ${t === currentType ? 'selected' : ''}>${t}</option>`).join('');
+}
+
+function loadFullPreviewSample(val) {
+  fullHasRun = false;
+  renderFullEvents();
+}
+
+function syncFiltersBetweenTabs(fromPrefix) {
+  const toPrefix = fromPrefix === 'simple' ? 'full' : 'simple';
+  const fromSource = document.getElementById(`${fromPrefix}-filter-source`)?.value || '';
+  const fromType = document.getElementById(`${fromPrefix}-filter-type`)?.value || '';
+  const fromSearch = document.getElementById(`${fromPrefix}-filter-search`)?.value || '';
+
+  const toSource = document.getElementById(`${toPrefix}-filter-source`);
+  const toType = document.getElementById(`${toPrefix}-filter-type`);
+  const toSearch = document.getElementById(`${toPrefix}-filter-search`);
+
+  if (toSource) toSource.value = fromSource;
+  if (toType) toType.value = fromType;
+  if (toSearch) toSearch.value = fromSearch;
+  updatePreviewSamples(toPrefix);
+}
+
+// Panel collapse
+function togglePanel(panel) {
+  const sourcePanel = document.getElementById('source-panel');
+  const previewPanel = document.getElementById('preview-panel');
+
+  if (panel === 'source') {
+    sourcePanel.classList.toggle('collapsed');
+    const btn = sourcePanel.querySelector('.collapse-btn');
+    btn.textContent = sourcePanel.classList.contains('collapsed') ? '▶' : '◀';
+    btn.title = sourcePanel.classList.contains('collapsed') ? 'Expand sources' : 'Collapse sources';
+  } else {
+    previewPanel.classList.toggle('collapsed');
+    const btn = previewPanel.querySelector('.collapse-btn');
+    btn.textContent = previewPanel.classList.contains('collapsed') ? '◀' : '▶';
+    btn.title = previewPanel.classList.contains('collapsed') ? 'Expand preview' : 'Collapse preview';
+  }
+}
+
+// Override switchPreviewTab to sync filters
+const _origSwitchTab = switchPreviewTab;
+switchPreviewTab = function(tab) {
+  _origSwitchTab(tab);
+  if (tab === 'simple') syncFiltersBetweenTabs('full');
+  else if (tab === 'full') syncFiltersBetweenTabs('simple');
+};
+
+// Init
+renderSources();
+renderSamplesTable();
+populatePreviewFilterDropdowns('simple');
+populatePreviewFilterDropdowns('full');
+updatePreviewSamples('simple');
+updatePreviewSamples('full');
+renderEvents();
+</script>
+</body>
+</html>
